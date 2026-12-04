@@ -17,7 +17,7 @@ def resolve_geojson_path(filename: str) -> Path:
       PROJECT_ROOT / "files" / "geojson" / filename,
       BASE_DIR / "files" / "geojson" / filename,
       Path("files") / "geojson" / filename,
-      Path("../files/geojson") / filename,
+      Path("/files/geojson") / filename,
   ]
   for candidate in candidates:
     if candidate.exists():

@@ -12,12 +12,12 @@ PROJECT_ROOT = BASE_DIR.parent if BASE_DIR.name == "pages" else BASE_DIR
 
 
 def resolve_geojson_path(filename: str) -> Path:
-  """Resolves a GeoJSON file under `<project>/files/geojson` (with fallback)."""
+  """Resolves a GeoJSON file under `<project>/Files/geojson` (with fallback)."""
   candidates = [
-      PROJECT_ROOT / "files" / "geojson" / filename,
-      BASE_DIR / "files" / "geojson" / filename,
-      Path("files") / "geojson" / filename,
-      Path("/files/geojson") / filename,
+      PROJECT_ROOT / "Files" / "geojson" / filename,
+      BASE_DIR / "Files" / "geojson" / filename,
+      Path("Files") / "geojson" / filename,
+      Path("/Files/geojson") / filename,
   ]
   for candidate in candidates:
     if candidate.exists():

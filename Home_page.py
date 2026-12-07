@@ -179,7 +179,7 @@ nav_pages = {
     "Data Visualization": [
         build_page("2_Tables.py", "Tables"),
         build_page("3_Plots.py", "Plots"),
-        build_page("7_Reservoir_Map.py", "Reservoir Map"),
+        build_page("7_Interactive_Map.py", "Reservoir and Weather Map"),
     ],
     "Analysis & Forecasting": [
         build_page("4_Power_Flow.py", "Power Flow"),

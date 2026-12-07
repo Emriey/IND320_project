@@ -1,4 +1,3 @@
-from pathlib import Path
 from typing import Any
 import pandas as pd
 import plotly.graph_objects as go
@@ -9,7 +8,7 @@ import streamlit as st
 
 st.header("Data Status & Pipeline Health")
 st.caption(
-    "Live overview of session data, Open-Meteo weather cache/reachability, and"
+    "Live overview of session data, Open-Meteo map data confirmation, and"
     " MongoDB connectivity."
 )
 
@@ -22,8 +21,10 @@ def init_connection() -> MongoClient | None:
     mongo_uri = mongo_cfg.get("uri")
     if not mongo_uri:
       return None
+    # Short timeout keeps the checks responsive if the cluster is unreachable. Which has been a problem.
     return MongoClient(mongo_uri, serverSelectionTimeoutMS=4000)
   except Exception:
+    # Return none if the status check reports disconnected instead of crashing the page.
     return None
 
 
@@ -63,10 +64,13 @@ def check_mongo_status() -> dict[str, Any]:
       db = client[target_db]
       colls = db.list_collection_names()
       if coll_name and coll_name in colls:
+        # Using estimated metadata count to avoid scanning large collections on page load.
+        # Helps with loading times aswell.
         count = db[coll_name].estimated_document_count()
         info["records"] = int(count)
         info["detail"] = f"Connected to `{target_db}.{coll_name}`."
       elif colls:
+        # Capping this at 10 collections so status checks stay quick in larger databases.
         total_docs = sum(
             db[c].estimated_document_count() for c in colls[:10]
         )
@@ -103,20 +107,28 @@ def check_reservoir_status() -> dict[str, Any]:
     date_col = (
         "date_Id"
         if "date_Id" in df.columns
-        else ("dato_Id" if "dato_Id" in df.columns else ("date" if "date" in df.columns else None))
+        else (
+            "dato_Id"
+            if "dato_Id" in df.columns
+            else ("date" if "date" in df.columns else None)
+        )
     )
     records = len(df)
     date_str = "—"
     if date_col:
       dt = pd.to_datetime(df[date_col], errors="coerce").dropna()
       if not dt.empty:
-        date_str = f"{dt.min().strftime('%Y-%m-%d')} → {dt.max().strftime('%Y-%m-%d')}"
+        date_str = (
+            f"{dt.min().strftime('%Y-%m-%d')} → {dt.max().strftime('%Y-%m-%d')}"
+        )
 
     info.update(
         {
             "status": "Loaded",
             "badge": "success",
-            "detail": f"Available in session state ({len(df.columns)} columns).",
+            "detail": (
+                f"Available in session state ({len(df.columns)} columns)."
+            ),
             "records": records,
             "date_range": date_str,
             "df": df,
@@ -127,18 +139,15 @@ def check_reservoir_status() -> dict[str, Any]:
 
 
 def check_openmeteo_status() -> dict[str, Any]:
-  """Checks Open-Meteo session/cache artifacts and archive endpoint reachability."""
-  weather_session = st.session_state.get("weather_df")
-  has_session_weather = (
-      isinstance(weather_session, pd.DataFrame) and not weather_session.empty
-  )
-  cache_dir_exists = Path(".cache").exists()
-  points_pkl_exists = Path("zone_weather_points.pkl").exists()
+  """Confirms whether Open-Meteo data was read for the map and checks API reachability."""
+  read_for_map = bool(st.session_state.get("map_openmeteo_loaded", False))
 
   api_reachable = False
   api_latency_ms: float | None = None
   api_msg = "Not checked"
   try:
+    # This just checks the connection with a 5s timeout
+    # without pulling a full year of hourly data.
     resp = requests.get(
         "https://archive-api.open-meteo.com/v1/archive",
         params={
@@ -159,39 +168,32 @@ def check_openmeteo_status() -> dict[str, Any]:
   except requests.RequestException as exc:
     api_msg = f"Archive API unreachable ({type(exc).__name__})"
 
-  records = len(weather_session) if has_session_weather else 0
-  date_str = "—"
-  if has_session_weather and "date" in weather_session.columns:
-    w_dt = pd.to_datetime(weather_session["date"], errors="coerce").dropna()
-    if not w_dt.empty:
-      date_str = f"{w_dt.min().strftime('%Y-%m-%d')} → {w_dt.max().strftime('%Y-%m-%d')}"
-
-  if has_session_weather or api_reachable:
-    status = "Ready" if (has_session_weather or api_reachable) else "Cached"
-    badge = "success" if api_reachable else "warning"
-  else:
-    status = "Offline / Uncached"
-    badge = "error"
-
-  detail_parts = [api_msg]
-  detail_parts.append(
-      f"Session rows: {records:,}" if has_session_weather else "Session rows: 0"
+  map_read_msg = (
+      "Confirmed: data read from Open-Meteo API for map"
+      if read_for_map
+      else "Not yet read from Open-Meteo API for map"
   )
-  detail_parts.append(f"Points pickle: {'Yes' if points_pkl_exists else 'No'}")
-  detail_parts.append(f"HTTP cache: {'Yes' if cache_dir_exists else 'No'}")
+
+  if read_for_map:
+    status = "Read for Map"
+    badge = "success"
+  elif api_reachable:
+    status = "API Reachable (Not Read Yet)"
+    badge = "warning"
+  else:
+    status = "Unavailable"
+    badge = "error"
 
   return {
       "name": "Open-Meteo",
       "status": status,
       "badge": badge,
-      "detail": " • ".join(detail_parts),
-      "records": records,
-      "date_range": date_str,
+      "detail": f"{map_read_msg} • {api_msg}",
+      "records": 1 if read_for_map else 0,
+      "date_range": "2024" if read_for_map else "—",
+      "read_for_map": read_for_map,
       "api_reachable": api_reachable,
       "latency_ms": api_latency_ms,
-      "has_session_weather": has_session_weather,
-      "points_pkl_exists": points_pkl_exists,
-      "cache_dir_exists": cache_dir_exists,
   }
 
 
@@ -203,7 +205,7 @@ res_info = check_reservoir_status()
 om_info = check_openmeteo_status()
 mongo_info = check_mongo_status()
 
-# --- Top KPI Cards ---
+# KPI card here with 3 columns.
 c1, c2, c3 = st.columns(3)
 with c1:
   st.subheader("Reservoir Data")
@@ -223,7 +225,10 @@ with c2:
     st.warning(f"Status: {om_info['status']}")
   else:
     st.error(f"Status: {om_info['status']}")
-  st.metric("Weather Rows in Session", f"{om_info['records']:,}")
+  st.metric(
+      "Map API Data Read",
+      "Yes" if om_info["read_for_map"] else "No",
+  )
   st.caption(f"Date Range: {om_info['date_range']}")
   st.caption(om_info["detail"])
 
@@ -242,7 +247,7 @@ with c3:
 
 st.divider()
 
-# --- Summary Table & Visual Chart ---
+# Summary Table & Visual Chart.
 summary_df = pd.DataFrame(
     [
         {
@@ -294,7 +299,7 @@ fig_counts.update_layout(
 )
 st.plotly_chart(fig_counts, use_container_width=True)
 
-# --- Detailed Reservoir Breakdown ---
+# Detailed Reservoir Breakdown here.
 with st.expander("Reservoir Dataset Details", expanded=res_info["df"] is not None):
   if res_info["df"] is not None:
     df_res = res_info["df"]

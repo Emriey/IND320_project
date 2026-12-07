@@ -2,6 +2,9 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
+# Setting up the area types and numbers.
+# This is done in such way because not every area type have up to 5 regions.
+# This prevents errors because of mismatched types and numbers.
 AREA_TYPE_ORDER = ["EL", "NO", "VASS"]
 ALLOWED_AREA_NUMBERS: dict[str, list[int]] = {
     "EL": [1, 2, 3, 4, 5],

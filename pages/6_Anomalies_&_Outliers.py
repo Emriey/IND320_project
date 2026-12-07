@@ -124,13 +124,15 @@ if "processed_data" in st.session_state:
       )
       signal = time_series["precipitation"].values
 
-      # DCT High-pass filtering.
+      # Zeroing out the lowest cutoff frequency DCT components to remove slow seasonal/background
+      # variation so satv isolates abrupt precipitation bursts.
       coeffs = dct(signal, type=2, norm="ortho")
       coeffs_filtered = coeffs.copy()
       coeffs_filtered[:cutoff_freq] = 0
       satv = idct(coeffs_filtered, type=2, norm="ortho")
 
-      # Robust boundaries (from MAD).
+      # Estimate spread via Median Absolute Deviation (scaled by 1.4826 to match normal SD)
+      # so extreme storm spikes do not skew the control thresholds.
       median_satv = np.median(satv)
       mad = np.median(np.abs(satv - median_satv))
       robust_std = 1.4826 * mad
@@ -140,6 +142,7 @@ if "processed_data" in st.session_state:
       outlier_mask = (satv > upper_limit) | (satv < lower_limit)
       time_series["SATV"] = satv
       time_series["Outlier"] = outlier_mask
+      # Project the satv control limits back onto the original precipitation scale.
       time_series["Upper_SPC"] = time_series["precipitation"] + (
           upper_limit - satv
       )
@@ -149,6 +152,7 @@ if "processed_data" in st.session_state:
 
       outliers = time_series[time_series["Outlier"]]
 
+      # Setting up the figures.
       fig_spc = go.Figure()
       fig_spc.add_trace(
           go.Scatter(
@@ -223,11 +227,15 @@ if "processed_data" in st.session_state:
           .sort_values("date")
           .set_index("date")
       )
+
+      # Reshape to 2D (-1, 1) as required by scikit-learn estimators (did this in DAT300), LOF needs more
+      # samples than n_neighbors to compute local density neighborhoods.
       X = temp_series["temperature_2m"].values.reshape(-1, 1)
 
       if len(X) > 20:
         lof = LocalOutlierFactor(n_neighbors=20, contamination=contamination)
         preds = lof.fit_predict(X)
+        # scikitlearn encodes inliers as 1 and outliers as -1.
         temp_series["is_outlier"] = preds == -1
         temp_outliers = temp_series[temp_series["is_outlier"]]
 

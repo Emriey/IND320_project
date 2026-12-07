@@ -9,6 +9,9 @@ import streamlit as st
 
 st.header("Hydrological Decomposition & Spectral Analysis")
 
+# Setting up the area types and numbers.
+# This is done in such way because not every area type have up to 5 regions.
+# This prevents errors because of mismatched types and numbers.
 AREA_TYPE_ORDER = ["EL", "NO", "VASS"]
 ALLOWED_AREA_NUMBERS: dict[str, list[int]] = {
     "EL": [1, 2, 3, 4, 5],
@@ -22,6 +25,8 @@ def get_area_number_options(
 ) -> list[int]:
   """Returns allowed area numbers for `selected_type`, constrained to valid NVE IDs."""
   allowed = ALLOWED_AREA_NUMBERS.get(selected_type)
+
+  # Converting to numeric type first so string or mixed values do not break sorting or matching.
   present_nrs = set(
       pd.to_numeric(
           df.loc[df["_norm_type"] == selected_type, nr_col], errors="coerce"
@@ -31,6 +36,7 @@ def get_area_number_options(
       .tolist()
   )
 
+  # Using the backup list if an area has no rows in the dataframe.
   if allowed is not None:
     matched = [n for n in allowed if n in present_nrs]
     return matched if matched else allowed
@@ -128,6 +134,8 @@ if "processed_data" in st.session_state:
         )
         robust_flag = st.checkbox("Robust Fit", value=True)
 
+      # Weekly reservoir data have around 52 observations per year and STL needs at least 1 full cycle
+      # to separate seasonal variation from longterm trend without overfitting.
       if len(fill_series) > 52:
         stl = STL(
             fill_series,
@@ -213,17 +221,21 @@ if "processed_data" in st.session_state:
             " series."
         )
       else:
-        # Detrend via linear least-squares fit (equivalent to scipy.signal.detrend)
+        # Remove linear trend before the estimation so slow drift does not
+        # leak power into low-frequency bins.
         y_vals = fill_series.values.astype(float)
         t_idx = np.arange(len(y_vals), dtype=float)
         slope, intercept = np.polyfit(t_idx, y_vals, 1)
         signal = y_vals - (slope * t_idx + intercept)
 
+        # fs=52 sets frequencies in cycles to year and t comes out in years relative to segment start.
         f, t, Sxx = spectrogram(
             signal, fs=52, nperseg=nperseg, noverlap=noverlap
         )
         start_date = pd.Timestamp(fill_series.index[0])
         dates = start_date + pd.to_timedelta(t * 365.25, unit="D")
+
+        # Add a tiny floor (1e-10) to avoid log10(0) when power is zero.
         Sxx_db = 10 * np.log10(Sxx + 1e-10)
 
         fig_spec = go.Figure(
